@@ -2,39 +2,22 @@ import Link from "next/link";
 import LogoutButton from "./components/LogoutButton";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import Sidebar from "./components/Sidebar";
 
 import {
-  LayoutDashboard,
   Users,
-  CalendarDays,
   Dumbbell,
-  Wallet,
-  ChartNoAxesCombined,
-  Settings,
   Search,
   Bell,
   Plus,
   ArrowUpRight,
-  Clock3,
   MoreHorizontal,
   ChevronRight,
-  UserRound,
   Activity,
   Flame,
   Zap,
   CircleDollarSign,
-  ClipboardList,
-  MessageCircle,
 } from "lucide-react";
-
-const navigation = [
-  { label: "Главная", icon: LayoutDashboard, href: "/", active: true },
-  { label: "Клиенты", icon: Users, href: "/clients" },
-  { label: "Расписание", icon: CalendarDays, href: "/schedule" },
-  { label: "Тренировки", icon: Dumbbell, href: "/workouts" },
-  { label: "Финансы", icon: Wallet, href: "/finance" },
-  { label: "Аналитика", icon: ChartNoAxesCombined, href: "/analytics" },
-];
 
 const stats = [
   {
@@ -91,8 +74,6 @@ const sessions = [
   },
 ];
 
-
-
 export default async function DashboardPage() {
   const supabase = await createClient();
 
@@ -122,104 +103,35 @@ export default async function DashboardPage() {
     console.error("Ошибка загрузки количества клиентов:", clientsCountError);
   }
   const { data: clientsData, error: clientsError } = await supabase
-  .from("clients")
-  .select("id, full_name, goal, status")
-  .eq("trainer_id", user.id)
-  .order("created_at", { ascending: false })
-  .limit(3);
+    .from("clients")
+    .select("id, full_name, goal, status")
+    .eq("trainer_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(3);
 
-if (clientsError) {
-  console.error("Ошибка загрузки клиентов:", clientsError);
-}
+  if (clientsError) {
+    console.error("Ошибка загрузки клиентов:", clientsError);
+  }
 
-const avatarColors = ["avatar-purple", "avatar-pink", "avatar-blue"];
+  const avatarColors = ["avatar-purple", "avatar-pink", "avatar-blue"];
 
-const dashboardClients = (clientsData ?? []).map((client, index) => ({
-  id: client.id,
-  name: client.full_name,
-  detail: client.goal || "Программа не назначена",
-  progress: "—",
-  color: avatarColors[index % avatarColors.length],
-  initials: client.full_name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part: string) => part[0])
-    .join("")
-    .toUpperCase(),
-}));
+  const dashboardClients = (clientsData ?? []).map((client, index) => ({
+    id: client.id,
+    name: client.full_name,
+    detail: client.goal || "Программа не назначена",
+    progress: "—",
+    color: avatarColors[index % avatarColors.length],
+    initials: client.full_name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part: string) => part[0])
+      .join("")
+      .toUpperCase(),
+  }));
   return (
     <main className="app-shell">
-      <aside className="sidebar">
-        <a href="#" className="brand">
-          <span className="brand-mark">EA</span>
-          <span className="brand-name">FORM</span>
-          <small>YOUR FORM. YOUR RULES.</small>
-        </a>
-
-        <div className="sidebar-label">WORKSPACE</div>
-
-        <nav className="navigation">
-          {navigation.map((item) => {
-            const Icon = item.icon;
-
-            return (
-              <Link
-                href={item.href}
-                key={item.label}
-                className={`nav-item ${item.active ? "active" : ""}`}
-              >
-                <Icon size={19} />
-                <span>{item.label}</span>
-                {item.active && <span className="active-indicator" />}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="sidebar-label tools-label">TOOLS</div>
-
-        <nav className="navigation">
-          <a href="#" className="nav-item">
-            <MessageCircle size={19} />
-            <span>Сообщения</span>
-            <span className="nav-badge">3</span>
-          </a>
-          <a href="#" className="nav-item">
-            <ClipboardList size={19} />
-            <span>Задачи</span>
-          </a>
-          <a href="#" className="nav-item">
-            <Settings size={19} />
-            <span>Настройки</span>
-          </a>
-        </nav>
-
-        <div className="sidebar-spacer" />
-
-        <div className="pro-card">
-          <div className="pro-card-icon">
-            <Zap size={20} />
-          </div>
-          <strong>EA FORM PRO</strong>
-          <p>Больше возможностей для вашего фитнес-бизнеса</p>
-          <button className="pro-button">
-            Узнать больше <ArrowUpRight size={14} />
-          </button>
-        </div>
-
-        <div className="profile">
-          <div className="profile-avatar">{trainerInitial}</div>
-          <div className="profile-info">
-            <strong>{trainerName}</strong>
-            <span>Персональный тренер</span>
-          </div>
-          <MoreHorizontal size={19} />
-        </div>
-        <div className="sidebar-logout">
-          <LogoutButton />
-        </div>
-      </aside>
+      <Sidebar />
 
       <section className="main-area">
         <header className="topbar">
@@ -351,27 +263,27 @@ const dashboardClients = (clientsData ?? []).map((client, index) => ({
 
                 <div className="clients-list">
                   <div className="clients-list">
-  {dashboardClients.length === 0 ? (
-    <p>Пока нет добавленных клиентов</p>
-  ) : (
-    dashboardClients.map((client) => (
-      <div className="client-item" key={client.id}>
-        <div className={`client-avatar ${client.color}`}>
-          {client.initials}
-        </div>
-        <div className="client-info">
-          <strong>{client.name}</strong>
-          <span>{client.detail}</span>
-        </div>
-        <div className="client-progress">
-          <span>{client.progress}</span>
-          <small>прогресс</small>
-        </div>
-        <ChevronRight size={17} className="subtle-icon" />
-      </div>
-    ))
-  )}
-</div>
+                    {dashboardClients.length === 0 ? (
+                      <p>Пока нет добавленных клиентов</p>
+                    ) : (
+                      dashboardClients.map((client) => (
+                        <div className="client-item" key={client.id}>
+                          <div className={`client-avatar ${client.color}`}>
+                            {client.initials}
+                          </div>
+                          <div className="client-info">
+                            <strong>{client.name}</strong>
+                            <span>{client.detail}</span>
+                          </div>
+                          <div className="client-progress">
+                            <span>{client.progress}</span>
+                            <small>прогресс</small>
+                          </div>
+                          <ChevronRight size={17} className="subtle-icon" />
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
               </article>
             </div>

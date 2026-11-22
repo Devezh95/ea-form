@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
+import Sidebar from "../components/Sidebar";
 
 type ClientStatus = "Активен" | "Пауза" | "Завершён";
 
@@ -183,7 +184,10 @@ export default function ClientsPage() {
   }
 
   return (
-    <main className="clients-page">
+    <main className="app-shell">
+  <Sidebar />
+  <section className="main-area">
+    <div className="clients-page">
       <header className="clients-header">
         <div>
           <div className="eyebrow">
@@ -475,6 +479,8 @@ export default function ClientsPage() {
           </div>
         </div>
       )}
-    </main>
+   </div>
+  </section>
+</main>
   );
 }
