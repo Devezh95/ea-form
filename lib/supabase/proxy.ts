@@ -36,7 +36,14 @@ export async function updateSession(request: NextRequest) {
 
 const claims = claimsData?.claims;
 
-  const publicRoutes = ["/login", "/register", "/supabase-test"];
+  const publicRoutes = [
+  "/login",
+  "/register",
+  "/supabase-test",
+  "/invite",
+  "/api/invitations",
+  "/auth/callback",
+];
   const isPublicRoute = publicRoutes.some(
     (route) =>
       request.nextUrl.pathname === route ||

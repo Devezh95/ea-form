@@ -2241,6 +2241,7 @@ a {
     right: 16px;
     left: 16px;
     font-size: 7px;
+    
   }
 }
 
@@ -2491,4 +2492,95 @@ a {
   color: #f87171;
   font-size: 13px;
   margin-top: 8px;
+}
+
+/* EA FORM — COMPACT MODALS */
+
+.add-client-modal {
+  width: min(680px, calc(100vw - 40px));
+  max-width: 680px;
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  padding: 22px 26px;
+  box-sizing: border-box;
+}
+
+.add-client-modal .modal-heading {
+  margin-bottom: 17px;
+}
+
+.add-client-modal .modal-heading h2 {
+  font-size: 18px;
+}
+
+.add-client-modal .modal-field {
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.add-client-modal .modal-field input {
+  height: 40px;
+  padding: 9px 12px;
+}
+
+.add-client-modal .modal-actions {
+  margin-top: 17px;
+}
+
+.add-client-modal .modal-close {
+  width: 32px;
+  height: 32px;
+}
+
+@media (max-width: 650px) {
+  .modal-backdrop {
+    padding: 12px;
+  }
+
+  .add-client-modal {
+    width: 100%;
+    max-width: 100%;
+    padding: 18px;
+  }
+
+  .add-client-modal .modal-heading {
+    margin-bottom: 14px;
+  }
+
+  .add-client-modal .modal-field {
+    margin-bottom: 10px;
+  }
+}
+@media (min-width: 651px) {
+  .add-client-modal {
+    width: min(680px, calc(100vw - 40px));
+    padding: 16px 24px;
+  }
+
+  .add-client-modal .modal-heading {
+    margin-bottom: 10px;
+  }
+
+  .add-client-modal .modal-heading h2 {
+    font-size: 17px;
+  }
+
+  .add-client-modal .modal-heading p {
+    margin-top: 4px;
+  }
+
+  .add-client-modal .modal-field {
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+
+  .add-client-modal .modal-field input {
+    height: 36px;
+    padding: 7px 11px;
+  }
+
+  .add-client-modal .modal-actions {
+    margin-top: 12px;
+  }
 }

@@ -19,6 +19,8 @@ import {
   CircleDollarSign,
 } from "lucide-react";
 
+export const instant = false;
+
 const stats = [
   {
     label: "Активные клиенты",
