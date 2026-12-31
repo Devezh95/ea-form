@@ -1,4 +1,3 @@
-
 import { redirect } from "next/navigation";
 import { CalendarDays, Dumbbell, UserRound } from "lucide-react";
 
@@ -97,14 +96,11 @@ export default async function ClientDashboardPage() {
       if (workouts.length > 0) {
         const workoutIds = workouts.map((workout) => workout.id);
 
-        const { data: exercisesData, error: exercisesError } =
-          await supabase
-            .from("workout_exercises")
-            .select(
-              "id, workout_id, exercise_name, sets, reps, weight, position",
-            )
-            .in("workout_id", workoutIds)
-            .order("position", { ascending: true });
+        const { data: exercisesData, error: exercisesError } = await supabase
+          .from("workout_exercises")
+          .select("id, workout_id, exercise_name, sets, reps, weight, position")
+          .in("workout_id", workoutIds)
+          .order("position", { ascending: true });
 
         if (exercisesError) {
           console.error("Ошибка загрузки упражнений:", exercisesError);
@@ -117,7 +113,8 @@ export default async function ClientDashboardPage() {
           .from("workout_logs")
           .select("id, workout_id")
           .eq("client_id", client.id)
-          .in("workout_id", workoutIds);
+          .in("workout_id", workoutIds)
+          .order("completed_at", { ascending: false });
 
         if (logsError) {
           console.error("Ошибка загрузки записей тренировок:", logsError);
@@ -128,16 +125,16 @@ export default async function ClientDashboardPage() {
           if (workoutLogs.length > 0) {
             const logIds = workoutLogs.map((log) => log.id);
 
-            const { data: setLogsData, error: setLogsError } =
-              await supabase
-                .from("workout_set_logs")
-                .select(
-                  "workout_log_id, workout_exercise_id, set_number",
-                )
-                .in("workout_log_id", logIds);
+            const { data: setLogsData, error: setLogsError } = await supabase
+              .from("workout_set_logs")
+              .select("workout_log_id, workout_exercise_id, set_number")
+              .in("workout_log_id", logIds);
 
             if (setLogsError) {
-              console.error("Ошибка загрузки выполненных подходов:", setLogsError);
+              console.error(
+                "Ошибка загрузки выполненных подходов:",
+                setLogsError,
+              );
               loadError = "Не удалось загрузить отметки подходов.";
             } else {
               setLogs = setLogsData ?? [];
@@ -193,9 +190,7 @@ export default async function ClientDashboardPage() {
               <Dumbbell size={21} />
             </div>
 
-            <span className="text-sm text-slate-400">
-              Назначено тренировок
-            </span>
+            <span className="text-sm text-slate-400">Назначено тренировок</span>
 
             <strong className="mt-1 block text-3xl font-bold">
               {workouts.length}
