@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState } from "react";
@@ -8,7 +9,6 @@ import { createClient } from "@/lib/supabase/client";
 export default function LoginPage() {
   const router = useRouter();
 
-  // Получаем параметры URL без useEffect и дополнительного состояния.
   const [inviteToken] = useState(() => {
     if (typeof window === "undefined") return "";
     return new URLSearchParams(window.location.search).get("invite") || "";
@@ -40,7 +40,7 @@ export default function LoginPage() {
     try {
       const supabase = createClient();
 
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,
       });
@@ -73,7 +73,26 @@ export default function LoginPage() {
         }
       }
 
-      router.replace("/");
+      const userId = data.user.id;
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", userId)
+        .single();
+
+      if (profileError || !profile) {
+        throw new Error("Не удалось определить роль аккаунта.");
+      }
+
+      if (profile.role === "trainer") {
+        router.replace("/");
+      } else if (profile.role === "client") {
+        router.replace("/client");
+      } else {
+        throw new Error("У аккаунта не определена роль.");
+      }
+
       router.refresh();
     } catch (err) {
       setMessage(

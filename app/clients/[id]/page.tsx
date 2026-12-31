@@ -35,12 +35,30 @@ export default async function ClientProfilePage({
     redirect("/login");
   }
 
-  const { data: client, error } = await supabase
-    .from("clients")
-    .select("id, full_name, email, phone, goal, status, created_at")
-    .eq("id", id)
-    .eq("trainer_id", user.id)
-    .single();
+ const { data: profile, error: profileError } = await supabase
+  .from("profiles")
+  .select("role")
+  .eq("id", user.id)
+  .single();
+
+if (profileError || !profile) {
+  redirect("/login");
+}
+
+if (profile.role === "client") {
+  redirect("/client");
+}
+
+if (profile.role !== "trainer") {
+  redirect("/login");
+}
+
+const { data: client, error } = await supabase
+  .from("clients")
+  .select("id, full_name, email, phone, goal, status, created_at")
+  .eq("id", id)
+  .eq("trainer_id", user.id)
+  .single();
 
   if (error || !client) {
     notFound();

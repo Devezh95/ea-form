@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -10,6 +9,7 @@ import {
   UserRound,
   Eye,
   LoaderCircle,
+  Check,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -39,8 +39,7 @@ type WorkoutExercise = {
 const inputClass =
   "w-full rounded-xl border border-white/10 bg-[#0d1427] px-3 py-3 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20";
 
-const labelClass =
-  "mb-2 block text-xs font-semibold text-slate-300";
+const labelClass = "mb-2 block text-xs font-semibold text-slate-300";
 
 const primaryButtonClass =
   "inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50";
@@ -61,10 +60,11 @@ export default function WorkoutsPage() {
   const [scheduledAt, setScheduledAt] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const [selectedWorkout, setSelectedWorkout] =
-    useState<Workout | null>(null);
+  const [selectedWorkout, setSelectedWorkout] = useState<Workout | null>(null);
   const [exercises, setExercises] = useState<WorkoutExercise[]>([]);
   const [exercisesLoading, setExercisesLoading] = useState(false);
+  const [completedSets, setCompletedSets] = useState<Set<string>>(new Set());
+  const [progressError, setProgressError] = useState("");
 
   const [exerciseName, setExerciseName] = useState("");
   const [exerciseSets, setExerciseSets] = useState("3");
@@ -105,8 +105,7 @@ export default function WorkoutsPage() {
       if (clientsResult.error || workoutsResult.error) {
         setError(
           "Не удалось загрузить данные: " +
-            (clientsResult.error?.message ||
-              workoutsResult.error?.message)
+            (clientsResult.error?.message || workoutsResult.error?.message),
         );
         setLoading(false);
         return;
@@ -154,9 +153,7 @@ export default function WorkoutsPage() {
         client_id: clientId,
         title: title.trim(),
         description: description.trim() || null,
-        scheduled_at: scheduledAt
-          ? new Date(scheduledAt).toISOString()
-          : null,
+        scheduled_at: scheduledAt ? new Date(scheduledAt).toISOString() : null,
       })
       .select("id, title, description, scheduled_at, client_id")
       .single();
@@ -179,29 +176,80 @@ export default function WorkoutsPage() {
   async function openWorkout(workout: Workout) {
     setSelectedWorkout(workout);
     setExercises([]);
+    setCompletedSets(new Set());
     setExercisesLoading(true);
     setError("");
     setExerciseError("");
+    setProgressError("");
 
     const supabase = createClient();
 
-    const { data, error: fetchError } = await supabase
+    // Загружаем упражнения
+    const { data: exercisesData, error: exercisesFetchError } = await supabase
       .from("workout_exercises")
-      .select(
-        "id, workout_id, exercise_name, sets, reps, weight, position"
-      )
+      .select("id, workout_id, exercise_name, sets, reps, weight, position")
       .eq("workout_id", workout.id)
       .order("position", { ascending: true });
 
-    if (fetchError) {
+    if (exercisesFetchError) {
       setError(
-        "Не удалось загрузить упражнения: " + fetchError.message
+        "Не удалось загрузить упражнения: " + exercisesFetchError.message,
       );
       setExercisesLoading(false);
       return;
     }
 
-    setExercises(data ?? []);
+    setExercises(exercisesData ?? []);
+
+    // Если у тренировки нет назначенного клиента,
+    // показывать отметки пока нечего
+    if (!workout.client_id) {
+      setExercisesLoading(false);
+      return;
+    }
+
+    // Получаем записи о выполнении этой тренировки
+    const { data: workoutLogs, error: logsError } = await supabase
+      .from("workout_logs")
+      .select("id")
+      .eq("workout_id", workout.id)
+      .eq("client_id", workout.client_id);
+
+    if (logsError) {
+      console.error("Ошибка загрузки workout_logs:", logsError);
+      setProgressError("Не удалось загрузить отметки подходов.");
+      setExercisesLoading(false);
+      return;
+    }
+
+    const workoutLogIds = (workoutLogs ?? []).map((log) => log.id);
+
+    if (workoutLogIds.length === 0) {
+      setExercisesLoading(false);
+      return;
+    }
+
+    // Получаем все выполненные подходы
+    const { data: setLogs, error: setLogsError } = await supabase
+      .from("workout_set_logs")
+      .select("workout_exercise_id, set_number")
+      .in("workout_log_id", workoutLogIds);
+
+    if (setLogsError) {
+      console.error("Ошибка загрузки workout_set_logs:", setLogsError);
+      setProgressError("Не удалось загрузить отметки подходов.");
+      setExercisesLoading(false);
+      return;
+    }
+
+    // Формируем набор выполненных подходов
+    const completed = new Set(
+      (setLogs ?? []).map(
+        (log) => `${log.workout_exercise_id}:${log.set_number}`,
+      ),
+    );
+
+    setCompletedSets(completed);
     setExercisesLoading(false);
   }
 
@@ -211,10 +259,7 @@ export default function WorkoutsPage() {
     const trimmedName = exerciseName.trim();
     const sets = Number(exerciseSets);
     const reps = Number(exerciseReps);
-    const weight =
-      exerciseWeight.trim() === ""
-        ? null
-        : Number(exerciseWeight);
+    const weight = exerciseWeight.trim() === "" ? null : Number(exerciseWeight);
 
     if (!trimmedName) {
       setExerciseError("Введите название упражнения.");
@@ -223,22 +268,19 @@ export default function WorkoutsPage() {
 
     if (!Number.isInteger(sets) || sets <= 0) {
       setExerciseError(
-        "Количество подходов должно быть целым числом больше 0."
+        "Количество подходов должно быть целым числом больше 0.",
       );
       return;
     }
 
     if (!Number.isInteger(reps) || reps <= 0) {
       setExerciseError(
-        "Количество повторений должно быть целым числом больше 0."
+        "Количество повторений должно быть целым числом больше 0.",
       );
       return;
     }
 
-    if (
-      weight !== null &&
-      (!Number.isFinite(weight) || weight < 0)
-    ) {
+    if (weight !== null && (!Number.isFinite(weight) || weight < 0)) {
       setExerciseError("Вес должен быть числом не меньше 0.");
       return;
     }
@@ -263,14 +305,12 @@ export default function WorkoutsPage() {
         weight,
         position: nextPosition,
       })
-      .select(
-        "id, workout_id, exercise_name, sets, reps, weight, position"
-      )
+      .select("id, workout_id, exercise_name, sets, reps, weight, position")
       .single();
 
     if (insertError) {
       setExerciseError(
-        "Не удалось добавить упражнение: " + insertError.message
+        "Не удалось добавить упражнение: " + insertError.message,
       );
       setSavingExercise(false);
       return;
@@ -295,6 +335,8 @@ export default function WorkoutsPage() {
     setExerciseSets("3");
     setExerciseReps("12");
     setExerciseWeight("");
+    setCompletedSets(new Set());
+setProgressError("");
   }
 
   function formatDate(value: string | null) {
@@ -330,8 +372,8 @@ export default function WorkoutsPage() {
           </h1>
 
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-400">
-            Создавайте занятия, планируйте расписание и работайте
-            с программами клиентов.
+            Создавайте занятия, планируйте расписание и работайте с программами
+            клиентов.
           </p>
         </div>
 
@@ -353,9 +395,7 @@ export default function WorkoutsPage() {
             <Dumbbell size={21} />
           </div>
 
-          <span className="text-sm text-slate-400">
-            Всего тренировок
-          </span>
+          <span className="text-sm text-slate-400">Всего тренировок</span>
 
           <strong className="mt-1 block text-3xl font-bold">
             {workouts.length}
@@ -480,9 +520,7 @@ export default function WorkoutsPage() {
                   NEW WORKOUT
                 </div>
 
-                <h2 className="text-xl font-bold">
-                  Новая тренировка
-                </h2>
+                <h2 className="text-xl font-bold">Новая тренировка</h2>
 
                 <p className="mt-1 text-xs text-slate-400">
                   Создайте занятие для своего клиента.
@@ -500,9 +538,7 @@ export default function WorkoutsPage() {
 
             <div className="space-y-3">
               <label className="block">
-                <span className={labelClass}>
-                  Название тренировки
-                </span>
+                <span className={labelClass}>Название тренировки</span>
 
                 <input
                   className={inputClass}
@@ -537,9 +573,7 @@ export default function WorkoutsPage() {
                   className={inputClass}
                   type="datetime-local"
                   value={scheduledAt}
-                  onChange={(event) =>
-                    setScheduledAt(event.target.value)
-                  }
+                  onChange={(event) => setScheduledAt(event.target.value)}
                 />
               </label>
 
@@ -549,9 +583,7 @@ export default function WorkoutsPage() {
                 <textarea
                   className={`${inputClass} resize-none`}
                   value={description}
-                  onChange={(event) =>
-                    setDescription(event.target.value)
-                  }
+                  onChange={(event) => setDescription(event.target.value)}
                   placeholder="Описание тренировки..."
                   rows={2}
                 />
@@ -650,6 +682,11 @@ export default function WorkoutsPage() {
                   {exercises.length}
                 </span>
               </div>
+              {progressError && (
+  <p className="mb-2 text-xs text-red-400">
+    {progressError}
+  </p>
+)}
 
               {exercisesLoading && (
                 <div className="flex items-center justify-center gap-2 rounded-xl border border-white/[0.06] bg-[#0d1427] p-4 text-xs text-slate-400">
@@ -664,24 +701,19 @@ export default function WorkoutsPage() {
                 </div>
               )}
 
-              {!exercisesLoading &&
-                !error &&
-                exercises.length === 0 && (
-                  <div className="rounded-xl border border-dashed border-white/10 bg-[#0d1427] p-4 text-center">
-                    <Dumbbell
-                      size={22}
-                      className="mx-auto mb-2 text-slate-500"
-                    />
+              {!exercisesLoading && !error && exercises.length === 0 && (
+                <div className="rounded-xl border border-dashed border-white/10 bg-[#0d1427] p-4 text-center">
+                  <Dumbbell size={22} className="mx-auto mb-2 text-slate-500" />
 
-                    <strong className="text-xs font-semibold text-slate-300">
-                      Упражнений пока нет
-                    </strong>
+                  <strong className="text-xs font-semibold text-slate-300">
+                    Упражнений пока нет
+                  </strong>
 
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      Добавьте первое упражнение ниже.
-                    </p>
-                  </div>
-                )}
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Добавьте первое упражнение ниже.
+                  </p>
+                </div>
+              )}
 
               {!exercisesLoading && exercises.length > 0 && (
                 <div className="max-h-[min(11rem,25dvh)] space-y-2 overflow-y-auto overscroll-contain pr-1">
@@ -706,6 +738,40 @@ export default function WorkoutsPage() {
                             ? `${exercise.weight} кг`
                             : "без веса"}
                         </span>
+
+                        {exercise.sets && exercise.sets > 0 && (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {Array.from(
+                              { length: exercise.sets },
+                              (_, index) => index + 1,
+                            ).map((setNumber) => {
+                              const completed = completedSets.has(
+                                `${exercise.id}:${setNumber}`,
+                              );
+
+                              return (
+                                <div
+                                  key={setNumber}
+                                  className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                                    completed
+                                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                                      : "border-white/10 bg-white/[0.03] text-slate-500"
+                                  }`}
+                                >
+                                  {completed ? (
+                                    <Check size={13} />
+                                  ) : (
+                                    <span className="h-3 w-3 rounded-full border border-slate-600" />
+                                  )}
+                                  Подход {setNumber}
+                                  <span>
+                                    {completed ? "Выполнен" : "Не выполнен"}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -722,9 +788,7 @@ export default function WorkoutsPage() {
               <input
                 className={inputClass}
                 value={exerciseName}
-                onChange={(event) =>
-                  setExerciseName(event.target.value)
-                }
+                onChange={(event) => setExerciseName(event.target.value)}
                 placeholder="Например, Жим лёжа"
               />
 
@@ -738,9 +802,7 @@ export default function WorkoutsPage() {
                     min="1"
                     step="1"
                     value={exerciseSets}
-                    onChange={(event) =>
-                      setExerciseSets(event.target.value)
-                    }
+                    onChange={(event) => setExerciseSets(event.target.value)}
                   />
                 </label>
 
@@ -753,9 +815,7 @@ export default function WorkoutsPage() {
                     min="1"
                     step="1"
                     value={exerciseReps}
-                    onChange={(event) =>
-                      setExerciseReps(event.target.value)
-                    }
+                    onChange={(event) => setExerciseReps(event.target.value)}
                   />
                 </label>
 
@@ -768,9 +828,7 @@ export default function WorkoutsPage() {
                     min="0"
                     step="0.5"
                     value={exerciseWeight}
-                    onChange={(event) =>
-                      setExerciseWeight(event.target.value)
-                    }
+                    onChange={(event) => setExerciseWeight(event.target.value)}
                     placeholder="40"
                   />
                 </label>
@@ -793,18 +851,13 @@ export default function WorkoutsPage() {
                   <Plus size={17} />
                 )}
 
-                {savingExercise
-                  ? "Сохранение..."
-                  : "Добавить упражнение"}
+                {savingExercise ? "Сохранение..." : "Добавить упражнение"}
               </button>
             </div>
 
             {/* Нижняя панель */}
             <div className="mt-3 flex shrink-0 justify-end border-t border-white/[0.06] pt-3">
-              <button
-                className={secondaryButtonClass}
-                onClick={closeWorkout}
-              >
+              <button className={secondaryButtonClass} onClick={closeWorkout}>
                 Закрыть
               </button>
             </div>

@@ -16,7 +16,7 @@ async function readApiResponse(response: Response) {
 
   if (!contentType.includes("application/json")) {
     throw new Error(
-      `Сервер вернул некорректный ответ (${response.status}). Попробуйте обновить страницу.`
+      `Сервер вернул некорректный ответ (${response.status}). Попробуйте обновить страницу.`,
     );
   }
 
@@ -41,7 +41,7 @@ export default function InviteClient({ token }: { token: string }) {
     async function initialize() {
       try {
         const response = await fetch(
-          `/api/invitations?token=${encodeURIComponent(token)}`
+          `/api/invitations?token=${encodeURIComponent(token)}`,
         );
 
         const data = await readApiResponse(response);
@@ -74,7 +74,7 @@ export default function InviteClient({ token }: { token: string }) {
 
           if (!acceptResponse.ok) {
             throw new Error(
-              acceptData.error || "Не удалось принять приглашение"
+              acceptData.error || "Не удалось принять приглашение",
             );
           }
 
@@ -85,14 +85,12 @@ export default function InviteClient({ token }: { token: string }) {
 
         if (user?.email) {
           setMessage(
-            "В аккаунте уже выполнен вход. Подтверди email и снова открой ссылку приглашения."
+            "В аккаунте уже выполнен вход. Подтверди email и снова открой ссылку приглашения.",
           );
         }
       } catch (err) {
         if (!cancelled) {
-          setError(
-            err instanceof Error ? err.message : "Произошла ошибка"
-          );
+          setError(err instanceof Error ? err.message : "Произошла ошибка");
         }
       } finally {
         if (!cancelled) {
@@ -148,9 +146,7 @@ export default function InviteClient({ token }: { token: string }) {
         const result = await readApiResponse(response);
 
         if (!response.ok) {
-          throw new Error(
-            result.error || "Не удалось принять приглашение"
-          );
+          throw new Error(result.error || "Не удалось принять приглашение");
         }
 
         router.replace("/");
@@ -162,7 +158,7 @@ export default function InviteClient({ token }: { token: string }) {
       setRegistrationSubmitted(true);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Не удалось создать аккаунт"
+        err instanceof Error ? err.message : "Не удалось создать аккаунт",
       );
     } finally {
       setSubmitting(false);
@@ -232,8 +228,8 @@ export default function InviteClient({ token }: { token: string }) {
             <div className="auth-heading">
               <h1>Аккаунт создан!</h1>
               <p>
-                Остался последний шаг — подтверди свой email.
-                Мы отправили письмо на адрес:
+                Остался последний шаг — подтверди свой email. Мы отправили
+                письмо на адрес:
               </p>
               <strong className="invite-success-email">
                 {invitation.email}
@@ -241,13 +237,10 @@ export default function InviteClient({ token }: { token: string }) {
             </div>
 
             <div className="invite-success-note">
-              Открой письмо от EA FORM и нажми на ссылку подтверждения.
-              После этого ты сможешь войти в свой аккаунт.
+              Открой письмо от EA FORM и нажми на ссылку подтверждения. После
+              этого вернись к письму с приглашением от тренера и снова перейди
+              по ссылке, чтобы попасть в свой кабинет ученика.
             </div>
-
-            <Link href="/login" className="auth-submit invite-success-button">
-              Перейти ко входу <span>→</span>
-            </Link>
 
             <p className="invite-success-hint">
               Не видишь письмо? Проверь папку «Спам».
@@ -303,9 +296,7 @@ export default function InviteClient({ token }: { token: string }) {
                 type="submit"
                 disabled={submitting}
               >
-                {submitting
-                  ? "Создаём аккаунт..."
-                  : "Принять приглашение"}
+                {submitting ? "Создаём аккаунт..." : "Принять приглашение"}
               </button>
             </form>
 
