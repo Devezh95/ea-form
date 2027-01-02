@@ -31,6 +31,8 @@ type WorkoutSetLog = {
   workout_log_id: string;
   workout_exercise_id: string;
   set_number: number;
+  reps_completed: number;
+  weight_used: number | null;
 };
 
 function formatDate(value: string | null) {
@@ -127,7 +129,9 @@ export default async function ClientDashboardPage() {
 
             const { data: setLogsData, error: setLogsError } = await supabase
               .from("workout_set_logs")
-              .select("workout_log_id, workout_exercise_id, set_number")
+              .select(
+                "workout_log_id, workout_exercise_id, set_number, reps_completed, weight_used",
+              )
               .in("workout_log_id", logIds);
 
             if (setLogsError) {
@@ -257,15 +261,13 @@ export default async function ClientDashboardPage() {
                   (log) => log.workout_id === workout.id,
                 );
 
-                const workoutLogIds = workoutLogs
-                  .filter((log) => log.workout_id === workout.id)
-                  .map((log) => log.id);
-
                 const completedSets = setLogs
-                  .filter((log) => workoutLogIds.includes(log.workout_log_id))
+                  .filter((log) => log.workout_log_id === workoutLog?.id)
                   .map((log) => ({
                     workout_exercise_id: log.workout_exercise_id,
                     set_number: log.set_number,
+                    reps_completed: log.reps_completed,
+                    weight_used: log.weight_used,
                   }));
 
                 return (

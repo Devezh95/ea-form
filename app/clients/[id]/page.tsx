@@ -1,6 +1,7 @@
 export const instant = false;
 
 import Link from "next/link";
+import ClientProgressAnalytics from "./ClientProgressAnalytics";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -8,7 +9,6 @@ import {
   Clock3,
   Dumbbell,
   Mail,
-  MoreHorizontal,
   Phone,
   TrendingUp,
   Wallet,
@@ -35,34 +35,136 @@ export default async function ClientProfilePage({
     redirect("/login");
   }
 
- const { data: profile, error: profileError } = await supabase
-  .from("profiles")
-  .select("role")
-  .eq("id", user.id)
-  .single();
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .single();
 
-if (profileError || !profile) {
-  redirect("/login");
-}
+  if (profileError || !profile) {
+    redirect("/login");
+  }
 
-if (profile.role === "client") {
-  redirect("/client");
-}
+  if (profile.role === "client") {
+    redirect("/client");
+  }
 
-if (profile.role !== "trainer") {
-  redirect("/login");
-}
+  if (profile.role !== "trainer") {
+    redirect("/login");
+  }
 
-const { data: client, error } = await supabase
-  .from("clients")
-  .select("id, full_name, email, phone, goal, status, created_at")
-  .eq("id", id)
-  .eq("trainer_id", user.id)
-  .single();
+  const { data: client, error } = await supabase
+    .from("clients")
+    .select("id, full_name, email, phone, goal, status, created_at")
+    .eq("id", id)
+    .eq("trainer_id", user.id)
+    .single();
 
   if (error || !client) {
     notFound();
   }
+
+  // Загружаем историю тренировок клиента.
+  const { data: workoutLogs } = await supabase
+    .from("workout_logs")
+    .select("id, workout_id, completed_at")
+    .eq("client_id", client.id)
+    .order("completed_at", { ascending: false });
+
+  const workoutLogIds = (workoutLogs ?? []).map((log) => log.id);
+  const workoutIds = [
+    ...new Set((workoutLogs ?? []).map((log) => log.workout_id)),
+  ];
+
+  const { data: workouts } = workoutIds.length
+    ? await supabase.from("workouts").select("id, title").in("id", workoutIds)
+    : { data: [] };
+
+  const { data: exercises } = workoutIds.length
+    ? await supabase
+        .from("workout_exercises")
+        .select("id, workout_id, exercise_name, sets, reps, weight")
+        .in("workout_id", workoutIds)
+    : { data: [] };
+
+  const { data: setLogs } = workoutLogIds.length
+    ? await supabase
+        .from("workout_set_logs")
+        .select(
+          "workout_log_id, workout_exercise_id, set_number, reps_completed, weight_used",
+        )
+        .in("workout_log_id", workoutLogIds)
+    : { data: [] };
+
+  const workoutHistory = (workoutLogs ?? []).map((log) => {
+    const workout = (workouts ?? []).find((item) => item.id === log.workout_id);
+
+    const workoutExercises = (exercises ?? []).filter(
+      (exercise) => exercise.workout_id === log.workout_id,
+    );
+
+    const totalSets = workoutExercises.reduce(
+      (total, exercise) => total + (exercise.sets ?? 0),
+      0,
+    );
+
+    const completedSets = (setLogs ?? []).filter(
+      (set) => set.workout_log_id === log.id,
+    ).length;
+
+    return {
+      id: log.id,
+      title: workout?.title ?? "Тренировка",
+      completedAt: log.completed_at,
+      totalSets,
+      completedSets,
+    };
+  });
+  const analyticsSessions = (workoutLogs ?? []).map((log) => ({
+    id: log.id,
+    completedAt: log.completed_at,
+    exercises: (exercises ?? [])
+      .filter((exercise) => exercise.workout_id === log.workout_id)
+      .map((exercise) => ({
+        id: exercise.id,
+        name: exercise.exercise_name,
+        sets: (setLogs ?? [])
+          .filter(
+            (set) =>
+              set.workout_log_id === log.id &&
+              set.workout_exercise_id === exercise.id,
+          )
+          .map((set) => ({
+            setNumber: set.set_number,
+            reps: set.reps_completed ?? 0,
+            weight: set.weight_used,
+          })),
+      })),
+  }));
+
+  const totalPlannedSets = workoutHistory.reduce(
+    (total, workout) => total + workout.totalSets,
+    0,
+  );
+
+  const totalCompletedSets = workoutHistory.reduce(
+    (total, workout) => total + workout.completedSets,
+    0,
+  );
+
+  const progress = totalPlannedSets
+    ? Math.round((totalCompletedSets / totalPlannedSets) * 100)
+    : 0;
+
+  const latestWorkout = workoutHistory[0];
+
+  const latestWorkoutDate = latestWorkout?.completedAt
+    ? new Date(latestWorkout.completedAt).toLocaleDateString("ru-RU", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+    : "—";
 
   const initials = client.full_name
     .trim()
@@ -84,8 +186,6 @@ const { data: client, error } = await supabase
     month: "long",
     year: "numeric",
   });
-
-  const progress = 0;
 
   return (
     <main className="profile-page">
@@ -120,21 +220,21 @@ const { data: client, error } = await supabase
           </div>
         </div>
 
-  <div className="profile-header-actions">
-  <ClientEditForm
-    clientId={client.id}
-    initialName={client.full_name}
-    initialEmail={client.email ?? ""}
-    initialPhone={client.phone ?? ""}
-    initialGoal={client.goal ?? ""}
-    initialStatus={client.status}
-  />
+        <div className="profile-header-actions">
+          <ClientEditForm
+            clientId={client.id}
+            initialName={client.full_name}
+            initialEmail={client.email ?? ""}
+            initialPhone={client.phone ?? ""}
+            initialGoal={client.goal ?? ""}
+            initialStatus={client.status}
+          />
 
-  <ClientDeleteButton
-    clientId={client.id}
-    clientName={client.full_name}
-  />
-</div>
+          <ClientDeleteButton
+            clientId={client.id}
+            clientName={client.full_name}
+          />
+        </div>
       </header>
 
       <section className="profile-contact-grid">
@@ -168,13 +268,13 @@ const { data: client, error } = await supabase
           <div className="profile-stat-heading">
             <Dumbbell size={17} /> Занятия
           </div>
-          <strong>
-            0<small> / —</small>
-          </strong>
+          <strong>{workoutHistory.length}</strong>
           <div className="profile-progress">
             <div style={{ width: `${progress}%` }} />
           </div>
-          <span>Пока нет данных о занятиях</span>
+          <span>
+            Выполнено {totalCompletedSets} из {totalPlannedSets} подходов
+          </span>
         </article>
 
         <article className="profile-stat-card">
@@ -189,8 +289,12 @@ const { data: client, error } = await supabase
           <div className="profile-stat-heading">
             <Clock3 size={17} /> Последняя тренировка
           </div>
-          <strong className="profile-date">—</strong>
-          <span>История тренировок пока пуста</span>
+          <strong className="profile-date">{latestWorkoutDate}</strong>
+          <span>
+            {latestWorkout
+              ? latestWorkout.title
+              : "История тренировок пока пуста"}
+          </span>
         </article>
 
         <article className="profile-stat-card">
@@ -201,7 +305,7 @@ const { data: client, error } = await supabase
           <span>Измерения пока не добавлены</span>
         </article>
       </section>
-
+      <ClientProgressAnalytics sessions={analyticsSessions} />
       <div className="profile-content-grid">
         <section className="profile-panel">
           <div className="profile-panel-heading">
@@ -209,22 +313,75 @@ const { data: client, error } = await supabase
               <h2>История тренировок</h2>
               <p>Последние занятия клиента</p>
             </div>
-            <button
-              className="profile-icon-button"
-              aria-label="Открыть историю"
-            >
-              <ArrowUpRight size={17} />
-            </button>
           </div>
 
           <div className="workout-list">
-            <div className="clients-empty">
-              <Dumbbell size={30} />
-              <strong>Тренировок пока нет</strong>
-              <span>
-                Когда вы добавите тренировки этому клиенту, они появятся здесь.
-              </span>
-            </div>
+            {workoutHistory.length === 0 ? (
+              <div className="clients-empty">
+                <Dumbbell size={30} />
+                <strong>Тренировок пока нет</strong>
+                <span>
+                  Когда клиент начнёт выполнять назначенные тренировки, история
+                  появится здесь.
+                </span>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {workoutHistory.map((workout) => {
+                  const percentage = workout.totalSets
+                    ? Math.round(
+                        (workout.completedSets / workout.totalSets) * 100,
+                      )
+                    : 0;
+
+                  const date = workout.completedAt
+                    ? new Date(workout.completedAt).toLocaleString("ru-RU", {
+                        day: "numeric",
+                        month: "long",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })
+                    : "Дата не указана";
+
+                  return (
+                    <Link
+                      key={workout.id}
+                      href={`/clients/${client.id}/workouts/${workout.id}`}
+                      className="block rounded-xl border border-white/10 bg-white/[0.02] p-4 transition hover:border-violet-500/40 hover:bg-white/[0.04]"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <strong className="text-sm font-semibold text-white">
+                            {workout.title}
+                          </strong>
+                          <p className="mt-1 text-xs text-white/45">{date}</p>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-lg bg-white/5 px-2.5 py-1 text-xs text-white/70">
+                            {percentage}%
+                          </span>
+                          <ArrowUpRight size={16} className="text-white/40" />
+                        </div>
+                      </div>
+
+                      <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-violet-500 transition-all"
+                          style={{ width: `${percentage}%` }}
+                        />
+                      </div>
+
+                      <p className="mt-2 text-xs text-white/50">
+                        Выполнено {workout.completedSets} из {workout.totalSets}{" "}
+                        подходов
+                      </p>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </section>
 

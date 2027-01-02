@@ -65,6 +65,8 @@ export default function WorkoutsPage() {
   const [exercisesLoading, setExercisesLoading] = useState(false);
   const [completedSets, setCompletedSets] = useState<Set<string>>(new Set());
   const [progressError, setProgressError] = useState("");
+  const [workoutLogId, setWorkoutLogId] = useState<string | null>(null);
+  const [loadingSets, setLoadingSets] = useState<Set<string>>(new Set());
 
   const [exerciseName, setExerciseName] = useState("");
   const [exerciseSets, setExerciseSets] = useState("3");
@@ -177,6 +179,8 @@ export default function WorkoutsPage() {
     setSelectedWorkout(workout);
     setExercises([]);
     setCompletedSets(new Set());
+    setWorkoutLogId(null);
+    setLoadingSets(new Set());
     setExercisesLoading(true);
     setError("");
     setExerciseError("");
@@ -208,12 +212,15 @@ export default function WorkoutsPage() {
       return;
     }
 
-    // Получаем записи о выполнении этой тренировки
-    const { data: workoutLogs, error: logsError } = await supabase
+    // Получаем последнюю запись о выполнении этой тренировки
+    const { data: workoutLog, error: logsError } = await supabase
       .from("workout_logs")
       .select("id")
       .eq("workout_id", workout.id)
-      .eq("client_id", workout.client_id);
+      .eq("client_id", workout.client_id)
+      .order("completed_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
 
     if (logsError) {
       console.error("Ошибка загрузки workout_logs:", logsError);
@@ -222,35 +229,109 @@ export default function WorkoutsPage() {
       return;
     }
 
-    const workoutLogIds = (workoutLogs ?? []).map((log) => log.id);
+    setWorkoutLogId(workoutLog?.id ?? null);
 
-    if (workoutLogIds.length === 0) {
-      setExercisesLoading(false);
-      return;
+    if (workoutLog) {
+      const { data: setLogs, error: setLogsError } = await supabase
+        .from("workout_set_logs")
+        .select("workout_exercise_id, set_number")
+        .eq("workout_log_id", workoutLog.id);
+
+      if (setLogsError) {
+        console.error("Ошибка загрузки workout_set_logs:", setLogsError);
+        setProgressError("Не удалось загрузить отметки подходов.");
+        setExercisesLoading(false);
+        return;
+      }
+
+      setCompletedSets(
+        new Set(
+          (setLogs ?? []).map(
+            (log) => `${log.workout_exercise_id}:${log.set_number}`,
+          ),
+        ),
+      );
     }
 
-    // Получаем все выполненные подходы
-    const { data: setLogs, error: setLogsError } = await supabase
-      .from("workout_set_logs")
-      .select("workout_exercise_id, set_number")
-      .in("workout_log_id", workoutLogIds);
-
-    if (setLogsError) {
-      console.error("Ошибка загрузки workout_set_logs:", setLogsError);
-      setProgressError("Не удалось загрузить отметки подходов.");
-      setExercisesLoading(false);
-      return;
-    }
-
-    // Формируем набор выполненных подходов
-    const completed = new Set(
-      (setLogs ?? []).map(
-        (log) => `${log.workout_exercise_id}:${log.set_number}`,
-      ),
-    );
-
-    setCompletedSets(completed);
     setExercisesLoading(false);
+  }
+
+  async function toggleSet(exercise: WorkoutExercise, setNumber: number) {
+    if (!selectedWorkout?.client_id) return;
+
+    const key = `${exercise.id}:${setNumber}`;
+
+    if (loadingSets.has(key)) return;
+
+    setLoadingSets((previous) => new Set(previous).add(key));
+    setProgressError("");
+
+    const supabase = createClient();
+    const isCompleted = completedSets.has(key);
+
+    try {
+      let activeLogId = workoutLogId;
+
+      if (!activeLogId && !isCompleted) {
+        const { data, error: logError } = await supabase
+          .from("workout_logs")
+          .insert({
+            workout_id: selectedWorkout.id,
+            client_id: selectedWorkout.client_id,
+          })
+          .select("id")
+          .single();
+
+        if (logError) throw logError;
+
+        activeLogId = data.id;
+        setWorkoutLogId(data.id);
+      }
+
+      if (!activeLogId) {
+        throw new Error("Не найдена запись тренировки.");
+      }
+
+      if (isCompleted) {
+        const { error: deleteError } = await supabase
+          .from("workout_set_logs")
+          .delete()
+          .eq("workout_log_id", activeLogId)
+          .eq("workout_exercise_id", exercise.id)
+          .eq("set_number", setNumber);
+
+        if (deleteError) throw deleteError;
+
+        setCompletedSets((previous) => {
+          const next = new Set(previous);
+          next.delete(key);
+          return next;
+        });
+      } else {
+        const { error: insertError } = await supabase
+          .from("workout_set_logs")
+          .insert({
+            workout_log_id: activeLogId,
+            workout_exercise_id: exercise.id,
+            set_number: setNumber,
+            reps_completed: exercise.reps ?? 0,
+            weight_used: exercise.weight,
+          });
+
+        if (insertError) throw insertError;
+
+        setCompletedSets((previous) => new Set(previous).add(key));
+      }
+    } catch (err) {
+      console.error("Ошибка изменения отметки подхода:", err);
+      setProgressError("Не удалось изменить отметку. Попробуй ещё раз.");
+    } finally {
+      setLoadingSets((previous) => {
+        const next = new Set(previous);
+        next.delete(key);
+        return next;
+      });
+    }
   }
 
   async function addExercise() {
@@ -336,7 +417,9 @@ export default function WorkoutsPage() {
     setExerciseReps("12");
     setExerciseWeight("");
     setCompletedSets(new Set());
-setProgressError("");
+    setWorkoutLogId(null);
+    setLoadingSets(new Set());
+    setProgressError("");
   }
 
   function formatDate(value: string | null) {
@@ -683,10 +766,8 @@ setProgressError("");
                 </span>
               </div>
               {progressError && (
-  <p className="mb-2 text-xs text-red-400">
-    {progressError}
-  </p>
-)}
+                <p className="mb-2 text-xs text-red-400">{progressError}</p>
+              )}
 
               {exercisesLoading && (
                 <div className="flex items-center justify-center gap-2 rounded-xl border border-white/[0.06] bg-[#0d1427] p-4 text-xs text-slate-400">
@@ -749,25 +830,50 @@ setProgressError("");
                                 `${exercise.id}:${setNumber}`,
                               );
 
+                              const isSaving = loadingSets.has(
+                                `${exercise.id}:${setNumber}`,
+                              );
+
                               return (
-                                <div
+                                <button
                                   key={setNumber}
-                                  className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                                  type="button"
+                                  onClick={() => toggleSet(exercise, setNumber)}
+                                  disabled={
+                                    isSaving ||
+                                    exercisesLoading ||
+                                    !selectedWorkout.client_id
+                                  }
+                                  title={
                                     completed
-                                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                                      : "border-white/10 bg-white/[0.03] text-slate-500"
+                                      ? "Снять отметку"
+                                      : "Отметить выполнение"
+                                  }
+                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                                    completed
+                                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-400"
+                                      : "border-white/10 bg-white/[0.03] text-slate-400 hover:border-emerald-500/30 hover:bg-emerald-500/10 hover:text-emerald-400"
                                   }`}
                                 >
-                                  {completed ? (
+                                  {isSaving ? (
+                                    <LoaderCircle
+                                      size={13}
+                                      className="animate-spin"
+                                    />
+                                  ) : completed ? (
                                     <Check size={13} />
                                   ) : (
-                                    <span className="h-3 w-3 rounded-full border border-slate-600" />
+                                    <span className="h-3 w-3 rounded-full border border-current" />
                                   )}
                                   Подход {setNumber}
                                   <span>
-                                    {completed ? "Выполнен" : "Не выполнен"}
+                                    {isSaving
+                                      ? "Сохранение..."
+                                      : completed
+                                        ? "Выполнен"
+                                        : "Отметить"}
                                   </span>
-                                </div>
+                                </button>
                               );
                             })}
                           </div>
